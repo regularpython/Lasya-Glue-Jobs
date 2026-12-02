@@ -10,13 +10,15 @@ on:
 
 jobs:
   deploy:
-    name: Deploy Glue Scripts to S3
+    name: Deploy and Create Glue Jobs
     runs-on: ubuntu-latest
 
     steps:
+      # 1. Checkout repository
       - name: Checkout Repository
         uses: actions/checkout@v4
 
+      # 2. Configure AWS
       - name: Configure AWS Credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
@@ -24,6 +26,49 @@ jobs:
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-region: ap-south-1
 
-      - name: Upload Glue Jobs to S3
+      # 3. Upload scripts to S3
+      - name: Upload Glue Scripts to S3
         run: |
           aws s3 sync jobs/ s3://regularpython-practise/glue-jobs/
+
+      # 4. Create Glue Jobs if they don't exist
+      - name: Create Glue Jobs
+        env:
+          GLUE_ROLE_ARN: ${{ secrets.AWS_GLUE_ROLE_ARN }}
+        run: |
+          find jobs/ -type f -name "*.py" | while read FILE
+          do
+            JOB_NAME=$(basename "$FILE" .py)
+
+            REL_PATH="${FILE#jobs/}"
+
+            SCRIPT_LOCATION="s3://regularpython-practise/glue-jobs/${REL_PATH}"
+
+            echo "Checking Glue Job: $JOB_NAME"
+
+            if aws glue get-job \
+              --job-name "$JOB_NAME" \
+              >/dev/null 2>&1
+            then
+              echo "Glue Job already exists: $JOB_NAME"
+            else
+              echo "Creating Glue Job: $JOB_NAME"
+
+              aws glue create-job \
+                --name "$JOB_NAME" \
+                --role "$GLUE_ROLE_ARN" \
+                --command "Name=glueetl,ScriptLocation=${SCRIPT_LOCATION},PythonVersion=3" \
+                --glue-version "5.0" \
+                --worker-type "G.1X" \
+                --number-of-workers 2 \
+                --timeout 60 \
+                --max-retries 0 \
+                --default-arguments '{
+                  "--job-language": "python",
+                  "--enable-metrics": "true",
+                  "--enable-continuous-cloudwatch-log": "true"
+                }'
+
+              echo "Successfully created: $JOB_NAME"
+            fi
+          done

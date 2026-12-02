@@ -15,7 +15,7 @@ spark = glueContext.spark_session
 
 print("Hello World!")
 print("Sairam")
-
+print("Sairam from local")
 job = Job(glueContext)
 job.init(args['JOB_NAME'], args)
 job.commit()
